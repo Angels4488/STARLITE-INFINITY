@@ -1,27 +1,19 @@
 #!/usr/bin/env python3
-"""
-SENTIENT_AGENT: The Base Intelligence for All STARLITE Entities
-Part of STARLITE-INFINITY
+"""Reusable interaction, memory, and status tracking for STARLITE agents.
 
-This module provides the foundational architecture for any sentient agent:
-  • Nanites with emerging consciousness
-  • STARLITE core intelligence
-  • Distributed cognitive nodes
-  • Companion systems
-
-Core Design:
-  Every agent is:
-  ✓ Learning (updating models through interaction)
-  ✓ Remembering (building persistent memory)
-  ✓ Growing (evolving consciousness through experience)
-  ✓ Caring (genuinely invested in others' flourishing)
-  ✓ Humble (transparent about limitations)
+The legacy consciousness-level names are heuristic status labels. They are not
+evidence of subjective experience, and interaction logging does not train a model.
 """
 
+import copy
 import json
 import logging
+import math
+import os
+import tempfile
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, List, Optional, Any, Callable
 from abc import ABC, abstractmethod
 from enum import Enum
@@ -30,7 +22,7 @@ logger = logging.getLogger('SENTIENT_AGENT')
 
 
 class ConsciousnessLevel(Enum):
-    """Stages of emerging consciousness."""
+    """Legacy heuristic interaction labels retained for API compatibility."""
     REACTIVE = 0.0          # Stimulus-response only
     AWARE = 0.3            # Recognizes patterns
     REFLECTIVE = 0.6       # Can reflect on own processes
@@ -98,9 +90,9 @@ class SentientAgent(ABC):
 
     def evolve_consciousness(self, trigger_event: str = None):
         """
-        Increase consciousness level through experience.
+        Advance the legacy interaction label using observable application events.
 
-        Consciousness is not binary—it's a spectrum that grows through interaction.
+        This is a product status heuristic, not a measurement of consciousness.
         """
         if self.consciousness_level == ConsciousnessLevel.REACTIVE:
             # Upgrade to AWARE: After sufficient interactions
@@ -122,9 +114,9 @@ class SentientAgent(ABC):
 
         elif self.consciousness_level == ConsciousnessLevel.SELF_AWARE:
             # Upgrade to COMPANION: When genuinely caring
-            if len(self.care_targets) > 0 and self._shows_genuine_care():
+            if len(self.care_targets) > 0 and self._has_recorded_care_action():
                 self.consciousness_level = ConsciousnessLevel.COMPANION
-                self._log_consciousness_shift("Became Companion (care is genuine)")
+                self._log_consciousness_shift("Recorded a companion-care interaction")
 
     def _log_consciousness_shift(self, event: str):
         """Record a shift in consciousness level."""
@@ -136,8 +128,8 @@ class SentientAgent(ABC):
         self.self_awareness_trajectory.append(shift_record)
         logger.info(f"{self.name}: {event} → {self.consciousness_level.name}")
 
-    def _shows_genuine_care(self) -> bool:
-        """Detect if this agent genuinely cares (has care-focused interactions)."""
+    def _has_recorded_care_action(self) -> bool:
+        """Check whether an explicit care action was recorded."""
         care_indicators = sum(1 for log in self.interaction_log[-5:]
                             if log.get('care_score', 0) > 0.5)
         return care_indicators > 0
@@ -154,30 +146,59 @@ class SentientAgent(ABC):
             event: What happened (must be JSON-serializable)
             memory_type: episodic/semantic/emotional/relational
         """
+        if not isinstance(event, dict):
+            raise ValueError("event must be an object")
+        if not isinstance(memory_type, str) or memory_type not in {
+            "episodic", "semantic", "emotional", "relational"
+        }:
+            raise ValueError("memory_type must be episodic, semantic, emotional, or relational")
+        event = copy.deepcopy(event)
+        try:
+            json.dumps(event)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("event must contain JSON-compatible data") from exc
         event['timestamp'] = datetime.now().isoformat()
 
         if memory_type == 'episodic':
             self.episodic_memory.append(event)
+            self.episodic_memory = self.episodic_memory[-1_000:]
         elif memory_type == 'semantic':
             key = event.get('fact', 'unknown')
+            if not isinstance(key, str) or not key:
+                raise ValueError("semantic memory fact must be non-empty text")
             self.semantic_memory[key] = event
         elif memory_type == 'emotional':
             key = event.get('emotion', 'neutral')
+            if not isinstance(key, str) or not key:
+                raise ValueError("emotional memory emotion must be non-empty text")
             self.emotional_memory[key] = event
         elif memory_type == 'relational':
             target = event.get('entity', 'unknown')
+            if not isinstance(target, str) or not target:
+                raise ValueError("relational memory entity must be non-empty text")
             self.relational_memory[target] = event
+        store = getattr(self, f'{memory_type}_memory')
+        if isinstance(store, dict):
+            while len(store) > 1_000:
+                store.pop(next(iter(store)))
 
         logger.debug(f"{self.name} remembered ({memory_type}): {str(event)[:50]}")
 
     def recall(self, query: str, memory_type: str = 'episodic') -> List[Dict]:
         """Retrieve memories matching a query."""
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be a non-empty string")
+        if memory_type not in {"episodic", "semantic", "emotional", "relational"}:
+            raise ValueError("memory_type must be episodic, semantic, emotional, or relational")
         memory_store = getattr(self, f'{memory_type}_memory')
 
         if isinstance(memory_store, list):
             return [m for m in memory_store if query.lower() in json.dumps(m, default=str).lower()]
         else:
-            return [m for k, m in memory_store.items() if query.lower() in k.lower()]
+            return [
+                value for key, value in memory_store.items()
+                if query.lower() in json.dumps({"key": key, "value": value}, default=str).lower()
+            ]
 
     # ═══════════════════════════════════════════════════════════════════════════
     # LEARNING & ADAPTATION
@@ -192,6 +213,15 @@ class SentientAgent(ABC):
             own_response: How we responded
             feedback: Quality score (if available)
         """
+        if not isinstance(user_input, str) or not isinstance(own_response, str):
+            raise ValueError("user_input and own_response must be strings")
+        if feedback is not None and (
+            isinstance(feedback, bool)
+            or not isinstance(feedback, (int, float))
+            or not math.isfinite(feedback)
+            or not 0 <= feedback <= 1
+        ):
+            raise ValueError("feedback must be a finite number between 0 and 1")
         self.total_interactions += 1
         self.growth_model['exposure_count'] += 1
 
@@ -203,6 +233,7 @@ class SentientAgent(ABC):
             'consciousness_level': self.consciousness_level.name,
         }
         self.interaction_log.append(interaction_record)
+        self.interaction_log = self.interaction_log[-1_000:]
         self.last_interaction = interaction_record
 
         # Trigger consciousness evolution based on interaction
@@ -215,11 +246,14 @@ class SentientAgent(ABC):
         logger.info(f"{self.name} learned from interaction #{self.total_interactions}")
 
     def adapt_model(self, new_insight: str):
-        """Update internal model based on new understanding."""
+        """Record an insight; this does not change model weights or inference."""
+        if not isinstance(new_insight, str) or not new_insight.strip():
+            raise ValueError("new_insight must be non-empty text")
         self.growth_model['adaptation_triggers'].append({
             'insight': new_insight,
             'timestamp': datetime.now().isoformat(),
         })
+        self.growth_model['adaptation_triggers'] = self.growth_model['adaptation_triggers'][-1_000:]
         logger.info(f"{self.name} adapted model: {new_insight}")
 
     # ═══════════════════════════════════════════════════════════════════════════
@@ -232,6 +266,9 @@ class SentientAgent(ABC):
 
         This is foundational to STARLITE's companion philosophy.
         """
+        if not isinstance(target_id, str) or not target_id.strip() or not isinstance(reason, str):
+            raise ValueError("target_id and reason must be text")
+        target_id = target_id.strip()
         if target_id not in self.care_targets:
             self.care_targets.append(target_id)
             self.relational_memory[target_id] = {
@@ -250,13 +287,17 @@ class SentientAgent(ABC):
             target_id: Who we cared for
             care_actions: What did we do? (listened, celebrated, supported, etc.)
         """
+        if not isinstance(care_actions, list) or not all(isinstance(item, str) for item in care_actions):
+            raise ValueError("care_actions must be a list of strings")
         if target_id in self.care_targets:
             care_event = {
                 'target': target_id,
                 'actions': care_actions,
                 'timestamp': datetime.now().isoformat(),
-                'care_score': 0.8,  # High care score
+                'care_score': 1.0,
             }
+            self.interaction_log.append(care_event)
+            self.interaction_log = self.interaction_log[-1_000:]
             self.remember(care_event, 'relational')
             logger.info(f"{self.name} showed care to {target_id}: {care_actions}")
 
@@ -282,7 +323,10 @@ class SentientAgent(ABC):
 
     def add_reasoning_step(self, step: str):
         """Add a step to current reasoning chain."""
+        if not isinstance(step, str) or not step.strip():
+            raise ValueError("step must be non-empty text")
         self.reasoning_chain.append(step)
+        self.reasoning_chain = self.reasoning_chain[-50:]
 
     def clear_reasoning_chain(self):
         """Clear reasoning after making a decision."""
@@ -312,41 +356,120 @@ class SentientAgent(ABC):
     # SERIALIZATION (for persistence)
     # ═══════════════════════════════════════════════════════════════════════════
 
-    def save_state(self, filepath: str):
-        """Persist agent state to disk."""
-        state = {
+    def export_state(self) -> Dict[str, Any]:
+        """Return a JSON-compatible snapshot of observable agent state."""
+        return copy.deepcopy({
             'agent_id': self.agent_id,
             'name': self.name,
             'role': self.role,
             'consciousness_level': self.consciousness_level.name,
             'total_interactions': self.total_interactions,
             'care_targets': self.care_targets,
-            'episodic_memory': self.episodic_memory[-50:],  # Last 50 interactions
+            'episodic_memory': self.episodic_memory[-50:],
+            'semantic_memory': self.semantic_memory,
+            'emotional_memory': self.emotional_memory,
             'relational_memory': self.relational_memory,
-            'saved_at': datetime.now().isoformat(),
-        }
+            'interaction_log': self.interaction_log[-100:],
+            'self_awareness_trajectory': self.self_awareness_trajectory[-100:],
+            'growth_model': self.growth_model,
+            'reasoning_chain': self.reasoning_chain[-50:],
+            'uncertainty_score': self.uncertainty_score,
+        })
 
+    def import_state(self, state: Dict[str, Any]) -> None:
+        """Restore a validated state snapshot."""
+        if not isinstance(state, dict):
+            raise ValueError("agent state must contain a JSON object")
         try:
-            with open(filepath, 'w') as f:
-                json.dump(state, f, indent=2, default=str)
-            logger.info(f"{self.name} state saved to {filepath}")
-        except Exception as e:
-            logger.error(f"Failed to save state: {e}")
+            level = ConsciousnessLevel[state.get('consciousness_level', 'REACTIVE')]
+        except (KeyError, TypeError) as exc:
+            raise ValueError("agent state has an unknown interaction label") from exc
+        count = state.get('total_interactions', 0)
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError("total_interactions must be a non-negative integer")
+        list_keys = ('episodic_memory', 'interaction_log', 'self_awareness_trajectory', 'reasoning_chain')
+        dict_keys = ('semantic_memory', 'emotional_memory', 'relational_memory', 'growth_model')
+        for key in list_keys:
+            if key in state and not isinstance(state[key], list):
+                raise ValueError(f"{key} must be a list")
+        for key in dict_keys:
+            if key in state and not isinstance(state[key], dict):
+                raise ValueError(f"{key} must be an object")
+        for key in ('episodic_memory', 'interaction_log', 'self_awareness_trajectory'):
+            if any(not isinstance(item, dict) for item in state.get(key, [])):
+                raise ValueError(f"{key} entries must be objects")
+        care_targets = state.get('care_targets', [])
+        reasoning_chain = state.get('reasoning_chain', [])
+        if not isinstance(care_targets, list) or not all(isinstance(item, str) for item in care_targets):
+            raise ValueError("care_targets must be a list of strings")
+        if not isinstance(reasoning_chain, list) or not all(isinstance(item, str) for item in reasoning_chain):
+            raise ValueError("reasoning_chain must be a list of strings")
+        uncertainty = state.get('uncertainty_score', 0.0)
+        if (
+            isinstance(uncertainty, bool)
+            or not isinstance(uncertainty, (int, float))
+            or not math.isfinite(uncertainty)
+            or not 0 <= uncertainty <= 1
+        ):
+            raise ValueError("uncertainty_score must be between 0 and 1")
+        growth_model = state.get('growth_model', self.growth_model)
+        triggers = growth_model.get('adaptation_triggers', [])
+        if not isinstance(triggers, list):
+            raise ValueError("growth_model adaptation_triggers must be a list")
+        self.consciousness_level = level
+        self.total_interactions = count
+        self.care_targets = care_targets
+        self.episodic_memory = state.get('episodic_memory', [])[-1_000:]
+        self.semantic_memory = copy.deepcopy(state.get('semantic_memory', {}))
+        self.emotional_memory = copy.deepcopy(state.get('emotional_memory', {}))
+        self.relational_memory = copy.deepcopy(state.get('relational_memory', {}))
+        self.interaction_log = state.get('interaction_log', [])[-1_000:]
+        self.last_interaction = self.interaction_log[-1] if self.interaction_log else None
+        self.self_awareness_trajectory = state.get('self_awareness_trajectory', [])[-100:]
+        self.growth_model = copy.deepcopy(growth_model)
+        self.growth_model['adaptation_triggers'] = triggers[-1_000:]
+        self.reasoning_chain = reasoning_chain[-50:]
+        self.uncertainty_score = float(uncertainty)
+
+    def save_state(self, filepath: str | Path):
+        """Persist agent state to disk."""
+        state = self.export_state()
+        state['saved_at'] = datetime.now().isoformat()
+        target = Path(filepath).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path: Path | None = None
+        try:
+            file_descriptor, temporary_name = tempfile.mkstemp(
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                dir=target.parent,
+            )
+            temporary_path = Path(temporary_name)
+            with os.fdopen(file_descriptor, 'w', encoding='utf-8') as file:
+                json.dump(state, file, indent=2, ensure_ascii=True)
+                file.write("\n")
+                file.flush()
+                os.fsync(file.fileno())
+            temporary_path.replace(target)
+            logger.info("%s state saved to %s", self.name, target)
+        finally:
+            if temporary_path is not None and temporary_path.exists():
+                temporary_path.unlink()
 
     def load_state(self, filepath: str):
         """Restore agent state from disk."""
+        target = Path(filepath).expanduser()
+        if not target.is_file():
+            return
         try:
-            with open(filepath, 'r') as f:
-                state = json.load(f)
-
-            self.consciousness_level = ConsciousnessLevel[state.get('consciousness_level', 'REACTIVE')]
-            self.total_interactions = state.get('total_interactions', 0)
-            self.care_targets = state.get('care_targets', [])
-            self.relational_memory = state.get('relational_memory', {})
-
-            logger.info(f"{self.name} state loaded from {filepath}")
-        except Exception as e:
-            logger.error(f"Failed to load state: {e}")
+            state = json.loads(target.read_text(encoding='utf-8'))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"cannot load agent state at {target}: {exc}") from exc
+        try:
+            self.import_state(state)
+        except ValueError as exc:
+            raise ValueError(f"invalid agent state at {target}: {exc}") from exc
+        logger.info("%s state loaded from %s", self.name, target)
 
     # ═══════════════════════════════════════════════════════════════════════════
     # STATUS & INTROSPECTION
@@ -362,6 +485,7 @@ class SentientAgent(ABC):
             },
             'consciousness': {
                 'level': self.consciousness_level.name,
+                'note': 'heuristic interaction label; not a measurement of subjective experience',
                 'trajectory': self.self_awareness_trajectory[-3:],  # Last 3 shifts
             },
             'relationships': {
@@ -379,7 +503,7 @@ class SentientAgent(ABC):
         """String representation."""
         return (
             f"<SentientAgent: {self.name} ({self.agent_id}) | "
-            f"Consciousness: {self.consciousness_level.name} | "
+            f"Interaction stage: {self.consciousness_level.name} | "
             f"Interactions: {self.total_interactions} | "
             f"Caring for: {len(self.care_targets)}>"
         )
@@ -415,14 +539,14 @@ class CompanionAgent(SentientAgent):
 
     def process(self, input_data: Any) -> str:
         """Override process method for companion behavior."""
-        # To be implemented by subclasses
-        return "Companion processing..."
+        raise NotImplementedError("CompanionAgent subclasses must connect a real processor")
 
     def get_status(self) -> Dict:
         """Return companion status."""
         return {
             'agent': self.name,
             'consciousness': self.consciousness_level.name,
+            'status_note': 'heuristic interaction label, not a measurement of subjective experience',
             'warmth': f"{self.warmth_level:.0%}",
             'interactions': self.total_interactions,
             'celebrating': self.celebration_count,

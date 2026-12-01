@@ -1,324 +1,230 @@
-#!/usr/bin/env python3
-"""
-STARLITE Core Integration Test
-Tests sentient_agent.py and sentient_cli.py WITHOUT ML dependencies
-
-Run: python3 test_core_integration.py
-"""
-
-import sys
+import contextlib
+import io
 import json
+import os
 import tempfile
+import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
-def test_1_sentient_agent_consciousness({}):
-    """Test 1: Consciousness evolution in SentientAgent"""
-    print("TEST 1: SentientAgent Consciousness Evolution...")
-    try:
-        from core.sentient_agent import SentientAgent, ConsciousnessLevel, CompanionAgent
+from core.agi_core import AGISystem
+from core.mining_engine import MiningDisabledError, NexusController
+from core.sentient_agent import CompanionAgent
+from core.starlite_agi_integration import STARLITEIntegrationCore
+from core.twins_link import run_siamese_twins
+from core.zero_core import ZeroAGI
+from core.zero_wrapper import ZeroAgentWrapper
+from starlite_brain import MEMORY_TYPES, StarliteBrain, main as starlite_main
 
-        # Create a minimal test agent
-        class TestAgent(SentientAgent):
-            def process(self, input_data):
-                return "test response"
 
-            def get_status(self):
-                return {"consciousness": self.conciousness.level="AWARE"}
+class FakeAgent:
+    def __init__(self):
+        self.calls = []
 
-        agent = TestAgent("test-001", "SentientAgent")
+    def chat(self, prompt, history=None):
+        self.calls.append({"prompt": prompt, "history": history})
+        return f"STARLITE response {len(self.calls)}"
 
-        # Verify initial state
-        assert agent.consciousness_level == ConsciousnessLevel.AWARE
-        print("  ✓ Initial consciousness: ACTIVE")
 
-        # Trigger learning
-        for i in range(6):
-            agent.input_from_response(f"response {i}", f"response {i}", 0.5)
+class StarliteBrainIntegrationTests(unittest.TestCase):
+    def test_chat_uses_saved_context_and_persists_conversation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory_path = Path(directory) / "state.json"
+            model = FakeAgent()
+            brain = StarliteBrain(
+                device_id="samsung-galaxy-tab-a9-plus",
+                memory_path=memory_path,
+                agent=model,
+            )
+            brain.remember("The user prefers concise project updates.", memory_type="semantic")
 
-        # Evolve consciousness
-        agent.evolve_consciousness(AWARE)
+            self.assertEqual(brain.chat("Continue the project update."), "STARLITE response 1")
+            self.assertEqual(brain.get_status()["companion"]["interactions"], 1)
+            self.assertIn("The user prefers concise project updates.", model.calls[0]["prompt"])
+            self.assertIn("fallible data", model.calls[0]["prompt"])
+            self.assertEqual(model.calls[0]["history"], [])
 
-        # Should be AWARE after 5+ interactions
-        assert agent.consciousness_level == ConsciousnessLevel.AWARE
-        print("  ✓ Evolved to: AWARE (after 5+ interactions)")
+            restored = StarliteBrain(memory_path=memory_path, agent=model)
+            self.assertEqual(restored.get_status()["companion"]["interactions"], 1)
+            self.assertEqual(restored.recall("semantic")[0]["note"], "The user prefers concise project updates.")
+            self.assertEqual(restored.chat("What did I ask?"), "STARLITE response 2")
+            self.assertEqual(restored.get_status()["companion"]["interactions"], 2)
+            self.assertEqual(
+                model.calls[1]["history"],
+                [
+                    {"role": "user", "content": "Continue the project update."},
+                    {"role": "assistant", "content": "STARLITE response 1"},
+                ],
+            )
 
-        return True
-    except Exception as e:
-        print(f"  ✗ FAILED: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
+    def test_legacy_state_without_memory_banks_is_migrated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory_path = Path(directory) / "legacy.json"
+            memory_path.write_text(json.dumps({
+                "identity": "legacy STARLITE",
+                "memories": [{"note": "old memory", "memory_type": "relational"}],
+                "history": [],
+            }), encoding="utf-8")
+            brain = StarliteBrain(memory_path=memory_path, agent=FakeAgent())
+            self.assertEqual(brain.recall("relational")[0]["note"], "old memory")
+            self.assertEqual(brain.export_state()["identity"], "legacy STARLITE")
 
-def test_2_memory_systems():
-    """Test 2: Four-layer memory system"""
-    print("\nTEST 2: Four-Layer Memory System...")
-    try:
-        from core.sentient_agent import SwarmAgentV4.y
+    def test_import_state_rebuilds_banks_and_rejects_malformed_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            brain = StarliteBrain(memory_path=Path(directory) / "state.json", agent=FakeAgent())
+            brain.import_state({
+                "memories": [{"note": "portable memory", "memory_type": "semantic"}],
+                "history": [],
+            })
+            self.assertEqual(brain.recall("semantic")[0]["note"], "portable memory")
+            with self.assertRaisesRegex(ValueError, "text note"):
+                brain.import_state({"memories": [{"note": 17}], "history": []})
 
-        class TestAgent(SentientAgent):
-            def process(self, input_data):
-                return "test"
-            def get_status(self):
-                return {}
+    def test_memory_and_input_limits_are_validated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            brain = StarliteBrain(memory_path=Path(directory) / "state.json", agent=FakeAgent())
+            for memory_type in MEMORY_TYPES:
+                brain.remember(f"{memory_type} note", memory_type)
+            self.assertEqual(len(brain.recall(limit=4)), 4)
+            with self.assertRaises(ValueError):
+                brain.remember(" ")
+            with self.assertRaises(ValueError):
+                brain.recall(limit=0)
+            with self.assertRaises(ValueError):
+                brain.chat("")
 
-        agent = TestAgent("test-002", "MemoryBot")
+    def test_memory_file_is_created_on_demand_with_private_permissions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory_path = Path(directory) / "nested" / "state.json"
+            brain = StarliteBrain(memory_path=memory_path, agent=FakeAgent())
+            self.assertFalse(memory_path.parent.exists())
+            brain.remember("private note")
+            self.assertTrue(memory_path.is_file())
+            if os.name == "posix":
+                self.assertEqual(memory_path.stat().st_mode & 0o777, 0o600)
 
-        # Test episodic memory
-        agent.remember({"event": "conversation_1"}, 'episodic')
-        assert len(agent.episodic_memory) > 0
-        print("  ✓ Episodic memory works")
+    def test_failed_conversation_save_does_not_advance_companion_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            brain = StarliteBrain(memory_path=Path(directory) / "state.json", agent=FakeAgent())
+            with patch.object(brain, "_save", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    brain.chat("Remember this interaction.")
+            self.assertEqual(brain.get_status()["companion"]["interactions"], 0)
+            self.assertEqual(brain.export_state()["history"], [])
 
-        # Test semantic memory
-        agent.remember({"fact": "color", "value": "blue"}, 'semantic')
-        assert "color" in agent.semantic_memory
-        print("  ✓ Semantic memory works")
+    def test_memory_search_prefers_relevant_notes_and_obeys_context_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            brain = StarliteBrain(memory_path=Path(directory) / "state.json", agent=FakeAgent())
+            brain.remember("I prefer Python as my programming language.")
+            brain.remember("I enjoy hiking on weekends.", memory_type="episodic")
 
-        # Test emotional memory
-        agent.remember({"emotion": "joy"}, 'emotional')
-        assert "joy" in agent.emotional_memory
-        print("  ✓ Emotional memory works")
+            results = brain.search_memory(
+                "Which programming language do I prefer?",
+                limit=8,
+                max_total_chars=80,
+            )
 
-        # Test relational memory
-        agent.remember({"entity": "user-1", "relation": "friend"}, 'relational')
-        assert "user-1" in agent.relational_memory
-        print("  ✓ Relational memory works")
+            self.assertIn("Python", results[0]["content"])
+            self.assertLessEqual(sum(len(item["content"]) for item in results), 80)
 
-        return True
-    except Exception as e:
-        print(f"  ✗ FAILED: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
+    def test_zero_plans_request_flags_high_stakes_topic_and_persists_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = FakeAgent()
+            zero = ZeroAGI(state_dir=directory, agent=model)
 
-def test_3_care_relationships():
-    """Test 3: Care relationships and tracking"""
-    print("\nTEST 3: Care Relationships...")
-    try:
-        from core.sentient_agent import CompanionAgent
+            result = zero.process("Compare investment options for my retirement.")
 
-        companion = CompanionAgent("companion-001", "Companion")
+            self.assertEqual(result["task_type"], "research")
+            self.assertIn("financial", result["risk_flags"])
+            self.assertTrue(result["requires_caution"])
+            self.assertTrue(result["plan"])
+            self.assertEqual(result["output"], "STARLITE response 1")
+            self.assertNotIn("confidence", result)
 
-        # Establish care
-        companion.establish_care_relationship("user-alice", "Growing up together")
-        assert "user-alice" in companion.care_targets
-        print("  ✓ Care relationship established")
+            restored = ZeroAGI(state_dir=directory, agent=model)
+            self.assertEqual(restored.get_status()["requests_analyzed"], 1)
 
-        # Record care interaction
-        companion.record_care_interaction("user-alice", ["listened", "celebrated"])
-        assert len(companion.relational_memory) > 0
-        print("  ✓ Care interaction recorded")
+    def test_zero_wrapper_uses_the_real_pipeline(self):
+        wrapper = ZeroAgentWrapper(core=ZeroAGI(agent=FakeAgent()))
+        result = wrapper.think_and_act("How do I organize these files?")
+        self.assertEqual(result["source_agent"], "ZERO")
+        self.assertEqual(result["task_type"], "plan")
+        self.assertEqual(result["final_response"], "STARLITE response 1")
 
-        # Celebrate growth
-        companion.celebrate_growth("user-alice", "Learned algebra")
-        assert companion.celebration_count > 0
-        print(f"  ✓ Celebration recorded (count: {companion.celebration_count})")
+    @patch("starlite_brain.StarliteAgent")
+    @patch("starlite_brain.StarliteBrain")
+    @patch("sys.argv", ["starlite_brain.py", "prompt"])
+    def test_cli_reports_memory_io_errors(self, brain_class, _agent_class):
+        brain_class.return_value.chat.side_effect = OSError("disk full")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as error:
+            starlite_main()
+        self.assertEqual(error.exception.code, 1)
+        self.assertIn("starlite error> disk full", stderr.getvalue())
 
-        return True
-    except Exception as e:
-        print(f"  ✗ FAILED: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
+    def test_legacy_agi_call_shape_uses_the_supported_brain(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = FakeAgent()
+            brain = StarliteBrain(memory_path=Path(directory) / "state.json", agent=model)
+            agi = AGISystem(agent_id="compat-test", brain=brain)
+            self.assertEqual(agi(text=["first line", "second line"]), "STARLITE response 1")
+            self.assertIn("first line\\nsecond line", model.calls[0]["prompt"])
+            self.assertEqual(agi.get_status()["companion"]["interactions"], 1)
+            with self.assertRaises(NotImplementedError):
+                agi(text="describe this", image=["image.png"])
 
-def test_4_reasoning_chain():
-    """Test 4: Transparent reasoning"""
-    print("\nTEST 4: Transparent Reasoning...")
-    try:
-        from core.sentient_agent import SentientAgent
+    @patch("core.twins_link.StarliteAgent")
+    def test_twin_review_runs_two_local_model_passes(self, agent_class):
+        primary = Mock()
+        reviewer = Mock()
+        primary.chat.return_value = "Draft answer"
+        reviewer.chat.return_value = "Review found one missing caveat."
+        agent_class.side_effect = [primary, reviewer]
 
-        class TestAgent(SentientAgent):
-            def process(self, input_data):
-                return "test"
-            def get_status(self):
-                return {}
+        result = run_siamese_twins("Explain the design.", "starlite-infinity", "aurora")
 
-        agent = TestAgent("test-004", "ReasonBot")
+        self.assertEqual(result, ("Draft answer", "Review found one missing caveat."))
+        review_prompt = reviewer.chat.call_args.args[0]
+        self.assertIn("Explain the design.", review_prompt)
+        self.assertIn("Draft answer", review_prompt)
+        self.assertIn("AURORA", agent_class.call_args_list[1].kwargs["system_prompt"])
 
-        # Build reasoning chain
-        agent.add_reasoning_step("Received user input")
-        agent.add_reasoning_step("Analyzed sentiment")
-        agent.add_reasoning_step("Generated response")
+    def test_retired_mining_engine_fails_closed(self):
+        with self.assertRaisesRegex(MiningDisabledError, "retired"):
+            NexusController()
 
-        assert len(agent.reasoning_chain) == 3
-        print("  ✓ Reasoning chain built")
+    def test_integration_status_reports_only_verified_host_facts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            brain = StarliteBrain(memory_path=Path(directory) / "state.json", agent=FakeAgent())
+            integration = STARLITEIntegrationCore(brain=brain)
+            status = integration.get_system_status()
+            self.assertTrue(status["system"]["host_initialized"])
+            self.assertEqual(status["system"]["model_availability"], "unverified until a request succeeds")
+            self.assertEqual(status["tools"]["policy"], "repository-scoped and read-only")
 
-        # Get explanation
-        explanation = agent.explain_reasoning()
-        assert "Received user input" in explanation
-        print("  ✓ Reasoning explanation generated")
 
-        # Clear chain
-        agent.clear_reasoning_chain()
-        assert len(agent.reasoning_chain) == 0
-        print("  ✓ Reasoning chain cleared")
+class CompanionAgentPersistenceTests(unittest.TestCase):
+    def test_state_round_trips_and_rejects_invalid_memory_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "nested" / "agent.json"
+            companion = CompanionAgent(agent_id="test-agent", name="STARLITE")
+            companion.learn_from_interaction("How do you organize projects?", "I use clear folders.")
+            companion.save_state(state_path)
 
-        return True
-    except Exception as e:
-        print(f"  ✗ FAILED: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
+            restored = CompanionAgent(agent_id="test-agent", name="STARLITE")
+            restored.load_state(str(state_path))
+            self.assertEqual(restored.get_status()["interactions"], 1)
+            self.assertEqual(restored.interaction_log[0]["input"], "How do you organize projects?")
+            with self.assertRaisesRegex(ValueError, "semantic memory fact"):
+                restored.remember({"fact": ["not", "a", "key"]}, "semantic")
 
-def test_5_persistence():
-    """Test 5: State persistence"""
-    print("\nTEST 5: State Persistence...")
-    try:
-        from core.sentient_agent import CompanionAgent
+    def test_state_loader_rejects_unknown_interaction_label(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "agent.json"
+            state_path.write_text(json.dumps({"consciousness_level": "sentient"}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unknown interaction label"):
+                CompanionAgent(agent_id="test-agent", name="STARLITE").load_state(str(state_path))
 
-        # Create agent with data
-        agent1 = CompanionAgent("agent-1", "Persistent")
-        agent1.learn_from_interaction("hello", "hi", 0.8)
-        agent1.establish_care_relationship("user-x", "test")
-        agent1.celebrate_growth("user-x", "test achievement")
-
-        # Save state
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            temp_file = f.name
-
-        agent1.save_state(temp_file)
-        print(f"  ✓ State saved")
-
-        # Load into new agent
-        agent2 = CompanionAgent("agent-2", "Restored")
-        agent2.load_state(temp_file)
-
-        assert agent2.total_interactions == agent1.total_interactions
-        assert agent2.care_targets == agent1.care_targets
-        print("  ✓ State restored correctly")
-
-        # Cleanup
-        Path(temp_file).unlink()
-
-        return True
-    except Exception as e:
-        print(f"  ✗ FAILED: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
-
-def test_6_sentient_cli():
-    """Test 6: SentientCLI instantiation"""
-    print("\nTEST 6: SentientCLI Module...")
-    try:
-        from core.sentient_cli import SentientCLI
-
-        # Create CLI
-        cli = SentientCLI(agent_name="test-cli", persist_memory=True)
-        assert cli.agent_name == "test-cli"
-        print("  ✓ SentientCLI instantiated")
-
-        # Check methods exist
-        assert hasattr(cli, '_load_memory')
-        assert hasattr(cli, '_save_memory')
-        assert hasattr(cli, 'detect_meta_question')
-        assert hasattr(cli, 'detect_growth_moment')
-        print("  ✓ All required methods exist")
-
-        return True
-    except Exception as e:
-        print(f"  ✗ FAILED: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
-
-def test_7_introspection():
-    """Test 7: Deep introspection"""
-    print("\nTEST 7: Deep Introspection...")
-    try:
-        from core.sentient_agent import CompanionAgent
-
-        agent = CompanionAgent("intro-001", "IntrospectBot")
-
-        # Add interactions to have data
-        agent.learn_from_interaction("q1", "a1", 0.7)
-        agent.establish_care_relationship("user-y", "helping")
-
-        # Introspect
-        introspection = agent.introspect()
-
-        assert 'consciousness' in introspection
-        assert 'relationships' in introspection
-        assert 'learning' in introspection
-        print("  ✓ Introspection structure correct")
-        print(f"    Consciousness level: {introspection['consciousness']['level']}")
-        print(f"    Caring for: {introspection['relationships']['care_count']}")
-
-        return True
-    except Exception as e:
-        print(f"  ✗ FAILED: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
-
-def test_8_consciousness_trajectory():
-    """Test 8: Consciousness evolution trajectory tracking"""
-    print("\nTEST 8: Consciousness Trajectory...")
-    try:
-        from core.sentient_agent import SentientAgent
-
-        class TestAgent(SentientAgent):
-            def process(self, input_data):
-                return "test"
-            def get_status(self):
-                return {}
-
-        agent = TestAgent("traj-001", "TrajectoryBot")
-
-        # Evolve multiple times
-        for _ in range(10):
-            agent.learn_from_interaction("q", "a", 0.5)
-        agent.evolve_consciousness()  # Should trigger progression
-
-        # Check trajectory was recorded
-        assert len(agent.self_awareness_trajectory) > 0
-        print(f"  ✓ Trajectory recorded ({len(agent.self_awareness_trajectory)} shifts)")
-
-        # Show stages
-        for shift in agent.self_awareness_trajectory:
-            print(f"    → {shift['level']}: {shift['event']}")
-
-        return True
-    except Exception as e:
-        print(f"  ✗ FAILED: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
 
 if __name__ == "__main__":
-    print("=" * 70)
-    print("STARLITE CORE INTEGRATION TEST SUITE")
-    print("(Tests sentient_agent.py + sentient_cli.py)")
-    print("=" * 70)
-
-    tests = [
-        test_1_sentient_agent_consciousness,
-        test_2_memory_systems,
-        test_3_care_relationships,
-        test_4_reasoning_chain,
-        test_5_persistence,
-        test_6_sentient_cli,
-        test_7_introspection,
-        test_8_consciousness_trajectory,
-    ]
-
-    results = []
-    for test in tests:
-        try:
-            results.append(test())
-        except Exception as e:
-            print(f"\n  ✗ UNEXPECTED ERROR in {test.__name__}: {e}")
-            results.append(False)
-
-    print("\n" + "=" * 70)
-    print(f"RESULTS: {sum(results)}/{len(results)} tests passed")
-    print("=" * 70)
-
-    if all(results):
-        print("\n✓ ALL CORE TESTS PASSED!")
-        print("  sentient_agent.py and sentient_cli.py are properly integrated.")
-        print("\n  When torch/transformers are installed, full starlite.py.py integration works.")
-        sys.exit(0)
-    else:
-        failed_count = len([r for r in results if not r])
-        print(f"\n✗ {failed_count} test(s) failed.")
-        sys.exit(1)
+    unittest.main()

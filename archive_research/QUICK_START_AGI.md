@@ -1,4 +1,5 @@
 # STARLITE-INFINITY AGI - QUICK START GUIDE
+> Historical guide; its AGI and readiness claims are unverified and may describe unavailable components. Use [README.md](../README.md) for current setup and tested behavior. The supported runtime uses lexical memory retrieval and heuristic interaction tracking, not evidence of consciousness or general intelligence.
 
 ## System Status: ✅ FULLY OPERATIONAL - READY FOR DEPLOYMENT
 

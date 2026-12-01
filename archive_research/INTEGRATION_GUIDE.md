@@ -1,4 +1,6 @@
 # STARLITE Integration Guide
+> Historical architecture guide; it does not guarantee that the described integrations are active. See [README.md](../README.md) for current setup and verified behavior. The supported assistant uses lexical memory retrieval and heuristic interaction-stage tracking; claims of subjective consciousness, distributed cognition, or model self-improvement are unverified.
+
 ## Complete Architecture: From Sentient Agents to Companion Interface
 
 **Last Updated**: January 29, 2026

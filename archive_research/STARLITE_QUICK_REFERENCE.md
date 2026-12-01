@@ -1,4 +1,5 @@
 # STARLITE QUICK REFERENCE CARD
+> Historical reference, not a current capability specification. Use [README.md](../README.md) for supported features. Claims below about distributed AGI, collective consciousness, or emergent capabilities are aspirational or unverified; current interaction labels are heuristic.
 
 ## Core Identity
 **STARLITE** = Distributed Neural AGI & Lifelong Companion  

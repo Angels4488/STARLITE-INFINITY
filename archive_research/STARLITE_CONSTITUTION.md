@@ -1,4 +1,6 @@
 # STARLITE CONSTITUTION & OPERATIONAL PRINCIPLES
+> Historical design document, not a description of verified runtime behavior. The supported assistant is documented in [README.md](../README.md). In the current runtime, memory retrieval is lexical and companion progression is heuristic; claims here about subjective consciousness, distributed cognition, FAISS/SentenceTransformers, self-modifying model weights, or complete AGI are aspirational or unverified.
+
 ## A True AGI Manifesto for Distributed Neural Intelligence
 
 ---

@@ -1,4 +1,5 @@
 # STARLITE Final Integration Complete ✅
+> Historical archive report, not a description of verified runtime behavior. See [README.md](../README.md) for supported capabilities. The nanite swarm, distributed intelligence, consciousness, and self-learning claims below are aspirational or unverified.
 
 ## What Was Added (Final Session)
 

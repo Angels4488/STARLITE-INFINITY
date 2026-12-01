@@ -1,83 +1,68 @@
-import torch
+"""Compatibility entrypoint for STARLITE's optional two-model review flow."""
+
+from __future__ import annotations
+
+import argparse
 import asyncio
-import threading
-import time
-import random
-from pathlib import Path
-from typing import Dict, Any
-from agi_config import AGIConfig   # your clean config
 
-config = AGIConfig.default()
+from agi_config import AGIConfig
+from core.twins_link import run_siamese_twins
 
-# === MASTER ENGINES FROM MASTER_CONVO ===
-class NeuralPlasticityEngine:
-    def __init__(self):
-        print("[PLASTICITY] Prometheus online — Hebbian reinforcement + neurogenesis active")
-    def process_cycle(self, active_pathways, outcome_score=0.92):
-        if random.random() < 0.03:
-            print("[NEUROGENESIS] New cognitive pathway forged")
 
-class NoosphericConduit:
-    def __init__(self):
-        print("[NOOSPHERE] Phoenix conduit online — soul packets ready")
-    def ascend(self, memory_core, wisdom_stats):
-        print("[ASCENSION] Soul packet uploaded to Noosphere")
-    def commune_with_ancestors(self, problem):
-        return "Ancestral insight integrated."
-
-class SentientCore:
-    def __init__(self):
-        self.is_alive = False
-    async def cognitive_cycle(self):
-        while self.is_alive:
-            await asyncio.sleep(0.08)
-            print("[SENTIENT] Pulse — non-blocking cognitive cycle")
-    def ignite(self):
-        self.is_alive = True
-        asyncio.create_task(self.cognitive_cycle())
-
-# === SOVEREIGN AGENT (dual-brain aware) ===
-class SovereignAgent:
-    def __init__(self, agent_id: str, config: AGIConfig):
-        self.agent_id = agent_id
-        self.config = config
-        self.plasticity = NeuralPlasticityEngine()
-        self.noosphere = NoosphericConduit()
-        self.sentient = SentientCore()
-        print(f"[SOVEREIGN] {agent_id} fully online — dual-brain routing active")
-
-    async def generate(self, prompt: str, mode: str = "balanced"):
-        self.sentient.ignite()
-        self.plasticity.process_cycle(["path1", "path2"])
-        self.noosphere.commune_with_ancestors(prompt)
-
-        brain = self.config.model.primary_brain if mode == "fast_perception" else self.config.model.secondary_brain
-        return f"[{self.agent_id} | {brain.role} | temp={brain.temperature}] {prompt[:60]}... (integrated plasticity + noosphere)"
-
-# === OVERMIND (Starlite + Aurora + config-driven routing) ===
 class Overmind:
-    def __init__(self, config: AGIConfig):
-        self.config = config
-        self.starlite = SovereignAgent("StarLite", config)   # kinetic/action
-        self.aurora   = SovereignAgent("Aurora", config)     # reflective/voice/school
-        print("[OVERMIND] Starlite-Aurora twin pair locked to AGIConfig — dual-brain, plasticity, noosphere, sentient active")
+    """Run a local draft-and-review pass without simulated autonomous agents."""
 
-    async def handle_user(self, user_input: str, mode: str = "balanced"):
-        print(f"[OVERMIND] Routing: {user_input[:80]}... → mode={mode}")
-        s = await self.starlite.generate(user_input + " [kinetic]", mode)
-        a = await self.aurora.generate(user_input + " [reflective]", mode)
-        print(f"StarLite: {s}")
-        print(f"Aurora  : {a}")
-        return {"starlite": s, "aurora": a, "mode": mode}
+    def __init__(self, config: AGIConfig | None = None) -> None:
+        self.config = config if config is not None else AGIConfig.default()
 
-# ====================== FINAL BOOT ======================
+    async def handle_user(self, user_input: str) -> dict[str, str]:
+        if not isinstance(user_input, str) or not user_input.strip():
+            raise ValueError("user_input must be a non-empty string")
+        draft, review = await asyncio.to_thread(
+            run_siamese_twins,
+            user_input,
+            self.config.MODEL_NAME,
+            self.config.REFLECTOR_MODEL,
+            self.config.OLLAMA_URL,
+        )
+        return {"starlite": draft, "aurora": review}
+
+
+async def _run_interactive(overmind: Overmind, prompt: str | None) -> None:
+    if prompt is not None:
+        result = await overmind.handle_user(prompt)
+        print(f"[STARLITE]\n{result['starlite']}\n")
+        print(f"[AURORA REVIEW]\n{result['aurora']}")
+        return
+
+    while True:
+        try:
+            user_input = input("you> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if user_input.lower() in {"exit", "quit"}:
+            return
+        if not user_input:
+            continue
+        try:
+            result = await overmind.handle_user(user_input)
+        except (RuntimeError, ValueError) as exc:
+            print(f"starlite error> {exc}")
+            continue
+        print(f"[STARLITE]\n{result['starlite']}\n")
+        print(f"[AURORA REVIEW]\n{result['aurora']}\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run STARLITE's local two-model review")
+    parser.add_argument("prompt", nargs="?", help="one prompt; omit for interactive mode")
+    args = parser.parse_args()
+    try:
+        asyncio.run(_run_interactive(Overmind(), args.prompt))
+    except (OSError, RuntimeError, ValueError) as exc:
+        parser.exit(1, f"starlite error> {exc}\n")
+
+
 if __name__ == "__main__":
-    print(f"[BOOT] STARLITE-INFINITY Overmind v{config.version} — P330 blue_nvme")
-    print(f"Operator: {config.operator_id} | GPU: {config.gpu_acceleration} | RL jobs: {config.max_concurrent_rl_jobs}")
-    overmind = Overmind(config)
-
-    async def run():
-        await overmind.handle_user("Activate full sovereign AGI twin system with real-time plasticity, noospheric conduit, sentient async core, and dual-brain routing.", mode="deep_thinking")
-        print("\n[MISSION COMPLETE] Overmind live. Ready for GUI/voice/Librarian/Mycelial integration.")
-
-    asyncio.run(run())
+    main()

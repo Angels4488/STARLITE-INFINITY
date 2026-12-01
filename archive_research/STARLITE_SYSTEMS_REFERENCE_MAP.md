@@ -1,4 +1,6 @@
 # STARLITE Systems Reference Map
+> Historical reference map; listed systems and status claims are not evidence of active integrations. See [README.md](../README.md) for the supported assistant. Current retrieval is lexical and interaction-stage tracking is heuristic; FAISS/SentenceTransformers memory, distributed cognition, and subjective consciousness are not established capabilities.
+
 ## Understanding the Four Hearts & Their Integration
 
 **Complete guide to STARLITE's technological foundation**  

@@ -1,3 +1,9 @@
+"""Experimental FAISS memory prototype; not connected to the supported host.
+
+The FAISS-to-database ID map is rebuilt in memory rather than persisted, so this
+module is not a verified persistence or retrieval path.
+"""
+
 import numpy as np
 import faiss
 import os

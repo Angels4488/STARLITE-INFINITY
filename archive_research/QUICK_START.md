@@ -1,4 +1,5 @@
 # STARLITE Quick Start: 5-Minute Guide
+> Historical guide; commands and capabilities below may not match the supported runtime. Use the current setup in [README.md](../README.md). The assistant has lexical memory retrieval and heuristic interaction labels; those labels do not establish consciousness or general intelligence.
 
 **You want to use STARLITE as a lifelong companion. Here's how.**
 

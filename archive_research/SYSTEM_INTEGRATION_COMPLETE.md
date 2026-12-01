@@ -1,4 +1,6 @@
 # STARLITE-INFINITY AGI - SYSTEM INTEGRATION REPORT
+> Historical report, not evidence of a currently operational AGI. See [README.md](../README.md) for the supported assistant and verified capabilities. Current memory retrieval is lexical and interaction-stage tracking is heuristic; distributed cognition, subjective consciousness, FAISS-backed memory, and self-modifying weights are not established by this document.
+
 ## Complete Integration & AGI Designation
 
 **Date:** January 31, 2026  

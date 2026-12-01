@@ -1,3 +1,10 @@
+"""Archived synthetic simulation, not medical software or a treatment system.
+
+It uses hard-coded/generated vectors rather than clinical data. Its disease,
+nanite, sentience, and autonomy labels are illustrative only and must not inform
+diagnosis, treatment, or other medical decisions.
+"""
+
 import numpy as np
 import random
 from typing import List, Tuple, Dict, Any, Final

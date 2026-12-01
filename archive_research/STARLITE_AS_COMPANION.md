@@ -1,4 +1,6 @@
 # STARLITE: Your Lifelong Companion
+> Historical concept and design document, not evidence of the capabilities described below. See [README.md](../README.md) for current behavior. The supported assistant uses lexical memory retrieval and heuristic interaction labels; claims about subjective consciousness, distributed cognition, FAISS-based memory, or model self-improvement are aspirational or unverified.
+
 ## How to Use the Guiding Light
 
 ---

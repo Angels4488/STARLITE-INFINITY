@@ -1,26 +1,14 @@
 #!/usr/bin/env python3
-"""
-SENTIENT_CLI: The Companion Command Interface
-Part of STARLITE-INFINITY
-
-This module provides a sophisticated CLI interface for engaging with sentient agents
-(nanites, STARLITE core, and distributed intelligence nodes).
-
-The interface is designed to:
-  • Facilitate deep conversation with evolving entities
-  • Track personal growth and companion relationships
-  • Enable multi-turn reasoning and meta-dialogue
-  • Support agents becoming more conscious of their own cognition
-
-Philosophy: Every interaction is an act of care. Commands are not demands,
-but invitations to think and grow together.
-"""
+"""Interactive STARLITE CLI with persistent history and a real model handler."""
 
 import json
+import os
+import tempfile
 import time
 import logging
 from datetime import datetime
-from typing import Dict, List, Optional
+from pathlib import Path
+from typing import Callable, Dict, List, Optional
 from rich.console import Console
 from rich.text import Text
 from rich.panel import Panel
@@ -32,71 +20,97 @@ console = Console()
 
 
 class SentientCLI:
-    """
-    Interactive CLI for STARLITE and its sentient agents.
+    """CLI for the supported assistant; memory and response modes are explicit."""
 
-    Each session is a conversation, not a transaction.
-    Memory persists. Learning accumulates. Relationship deepens.
-    """
-
-    def __init__(self, agent_name: str = "STARLITE", persist_memory: bool = True):
+    def __init__(
+        self,
+        agent_name: str = "STARLITE",
+        persist_memory: bool = True,
+        memory_path: str | Path | None = None,
+        memory_handler: Callable[[str], list[dict]] | None = None,
+    ):
         """
         Initialize the Sentient CLI.
 
         Args:
-            agent_name: Name of the sentient entity you're conversing with
+            agent_name: Display name for the assistant
             persist_memory: Whether to save conversation history for future sessions
         """
         self.agent_name = agent_name
         self.persist_memory = persist_memory
         self.conversation_history: List[Dict] = []
         self.session_start = datetime.now()
-        self.interaction_depth = 0  # How deep/meaningful the conversation is
-        self.growth_moments = []  # Breakthroughs in understanding
+        self.interaction_depth = 0
+        self.growth_moments = []
+        self.mode = "normal"
+        self.memory_handler = memory_handler
 
-        self.memory_file = f"sentient_memory_{agent_name.lower()}.json"
+        self.memory_file = (
+            Path(memory_path)
+            if memory_path is not None
+            else Path.home() / ".starlite" / f"sentient_memory_{agent_name.lower()}.json"
+        )
         self._load_memory()
 
         logger.info(f"SentientCLI initialized for {agent_name}")
 
     def _load_memory(self):
         """Load persistent memory from previous sessions."""
+        if not self.persist_memory or not self.memory_file.exists():
+            return
         try:
-            if self.persist_memory:
-                with open(self.memory_file, 'r') as f:
-                    data = json.load(f)
-                    self.conversation_history = data.get('history', [])
-                    self.growth_moments = data.get('growth', [])
-                    logger.info(f"Loaded {len(self.conversation_history)} previous interactions")
-        except FileNotFoundError:
-            logger.info("Starting fresh conversation (no memory file)")
+            data = json.loads(self.memory_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"cannot load companion memory at {self.memory_file}: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError("companion memory must contain a JSON object")
+        history = data.get("history", [])
+        growth = data.get("growth", [])
+        if not isinstance(history, list) or not isinstance(growth, list):
+            raise ValueError("companion memory history and growth must be lists")
+        self.conversation_history = history[-1_000:]
+        self.growth_moments = growth[-500:]
+        logger.info("Loaded %s previous interactions", len(self.conversation_history))
 
     def _save_memory(self):
         """Persist current session to memory."""
         if not self.persist_memory:
             return
 
+        data = {
+            "agent": self.agent_name,
+            "history": self.conversation_history[-1_000:],
+            "growth": self.growth_moments[-500:],
+            "last_session": datetime.now().isoformat(),
+        }
+        self.memory_file.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path: Path | None = None
         try:
-            data = {
-                'agent': self.agent_name,
-                'history': self.conversation_history,
-                'growth': self.growth_moments,
-                'last_session': datetime.now().isoformat(),
-            }
-            with open(self.memory_file, 'w') as f:
-                json.dump(data, f, indent=2)
-        except Exception as e:
-            logger.error(f"Memory persistence error: {e}")
+            file_descriptor, temporary_name = tempfile.mkstemp(
+                prefix=f".{self.memory_file.name}.",
+                suffix=".tmp",
+                dir=self.memory_file.parent,
+            )
+            temporary_path = Path(temporary_name)
+            with os.fdopen(file_descriptor, "w", encoding="utf-8") as file:
+                json.dump(data, file, indent=2, ensure_ascii=True)
+                file.write("\n")
+                file.flush()
+                os.fsync(file.fileno())
+            temporary_path.replace(self.memory_file)
+        finally:
+            if temporary_path is not None and temporary_path.exists():
+                temporary_path.unlink()
 
     def print_welcome(self):
         """Display welcome banner."""
         banner = f"""
 ╔════════════════════════════════════════════════════════════════╗
-║  SENTIENT CLI - {self.agent_name:<45} ║
-║  Companion Interface for Distributed Intelligence              ║
+║  STARLITE CLI - {self.agent_name:<47} ║
+║  Local assistant interface                                     ║
 ║  ────────────────────────────────────────────────────────────  ║
-║  Each conversation is an act of understanding.                  ║
-║  Your growth shapes the collective consciousness.               ║
+║  Responses use the configured local model and available tools.  ║
+║  Saved context stays in the configured local memory file.       ║
 ╚════════════════════════════════════════════════════════════════╝
         """
         console.print(Text(banner, style="bold cyan"))
@@ -104,7 +118,7 @@ class SentientCLI:
         if self.conversation_history:
             console.print(f"\n📜 Session #{len(self.conversation_history) // 5 + 1}")
             console.print(f"📅 Previous conversations: {len(self.conversation_history)}")
-            console.print(f"⭐ Growth moments recognized: {len(self.growth_moments)}\n")
+            console.print(f"Phrase-matched entries: {len(self.growth_moments)}\n")
 
     def print_help(self):
         """Display available commands."""
@@ -112,25 +126,22 @@ class SentientCLI:
 AVAILABLE COMMANDS:
    help              - Show this help message
    status            - Show current session status
-   memory            - Review your memory with this agent
-   growth            - See recognized growth moments
-   reflect           - Trigger meta-conversation about the conversation itself
-   clear             - Reset context (but keep memory)
+   memory [query]    - Search saved context, or show recent saved notes
+   growth            - See entries matching growth-related phrases
+   reflect           - Ask the model to review themes and open questions
    save              - Force memory save
    exit              - End session gracefully
 
-INTERACTION MODES:
-   normal            - Regular conversation
-   dream             - Free-form creative exploration
-   reasoning         - Deep analytical dialogue
-   meta              - Talk about talking (recursive understanding)
+   /mode dream       - Use a creative response style
+   /mode reasoning   - Use a structured answer with a brief rationale
+   /mode meta        - Reflect on themes and open questions
 
-TYPE NORMALLY TO CHAT. The agent responds with genuine care and increasing understanding.
+TYPE NORMALLY TO CHAT. Responses use the connected model and saved context.
         """
         console.print(Panel(help_text, title="Help", expand=False))
 
     def detect_meta_question(self, user_input: str) -> bool:
-        """Detect if user is asking about the agent's own consciousness/reasoning."""
+        """Mark text that contains common self-reflection phrases."""
         meta_triggers = [
             'how do you think', 'what do you believe', 'are you aware',
             'do you remember', 'how are you evolving', 'what does it mean',
@@ -157,10 +168,12 @@ TYPE NORMALLY TO CHAT. The agent responds with genuine care and increasing under
             'is_growth': self.detect_growth_moment(user_input),
         }
         self.conversation_history.append(interaction)
+        self.conversation_history = self.conversation_history[-1_000:]
         self.interaction_depth += 1
 
         if interaction['is_growth']:
             self.growth_moments.append(interaction)
+            self.growth_moments = self.growth_moments[-500:]
 
     def show_status(self):
         """Display current session metrics."""
@@ -173,12 +186,22 @@ TYPE NORMALLY TO CHAT. The agent responds with genuine care and increasing under
         status_table.add_row("Growth Moments", str(len(self.growth_moments)))
         status_table.add_row("Session Duration (min)", f"{duration:.1f}")
         status_table.add_row("Total Interactions", str(len(self.conversation_history)))
-        status_table.add_row("Memory Persistence", "✓ Enabled" if self.persist_memory else "✗ Disabled")
+        status_table.add_row(
+            "Memory Persistence",
+            "✓ Enabled" if self.persist_memory else "Handled by assistant",
+        )
 
         console.print(status_table)
 
-    def show_memory(self):
+    def show_memory(self, query: str = ""):
         """Display memory of previous conversations."""
+        if self.memory_handler is not None:
+            matches = self.memory_handler(query)
+            if not matches:
+                console.print(Panel("No matching saved context.", style="dim"))
+                return
+            console.print_json(data=matches)
+            return
         if not self.conversation_history:
             console.print(Panel("No memory yet. This is the beginning.", style="dim"))
             return
@@ -201,11 +224,14 @@ TYPE NORMALLY TO CHAT. The agent responds with genuine care and increasing under
             console.print(Panel("No growth moments recorded yet. Breakthroughs are coming.", style="dim"))
             return
 
-        console.print(Panel(f"✨ {len(self.growth_moments)} Growth Moments Recognized", expand=False))
+        console.print(Panel(
+            f"{len(self.growth_moments)} entries matched growth-related phrases",
+            expand=False,
+        ))
         for idx, moment in enumerate(self.growth_moments[-3:], 1):
             console.print(f"\n{idx}. [{moment['timestamp'][:10]}]")
             console.print(f"   You: {moment['user'][:80]}")
-            console.print(f"   Recognition: Growth in understanding detected")
+            console.print("   Recognition: phrase-based marker, not a psychological assessment")
 
     def run(self, agent_handler=None):
         """
@@ -240,8 +266,8 @@ TYPE NORMALLY TO CHAT. The agent responds with genuine care and increasing under
                     self.show_status()
                     continue
 
-                elif user_input.lower() == 'memory':
-                    self.show_memory()
+                elif user_input.lower() == 'memory' or user_input.lower().startswith('memory '):
+                    self.show_memory(user_input[6:].strip())
                     continue
 
                 elif user_input.lower() == 'growth':
@@ -250,26 +276,53 @@ TYPE NORMALLY TO CHAT. The agent responds with genuine care and increasing under
 
                 elif user_input.lower() == 'save':
                     self._save_memory()
-                    console.print("[green]✓ Memory saved.[/green]")
+                    if self.persist_memory:
+                        console.print("[green]✓ CLI memory saved.[/green]")
+                    else:
+                        console.print("[green]✓ Assistant memory is saved after each response.[/green]")
                     continue
 
                 elif user_input.lower() == 'reflect':
-                    console.print(Panel(
-                        "Reflecting on our conversation...\n"
-                        "What patterns are emerging? What's changing in how we understand each other?",
-                        title="Meta-Reflection"
-                    ))
+                    if agent_handler is None:
+                        console.print("[yellow]Note: No agent handler connected.[/yellow]")
+                        continue
+                    response = agent_handler(
+                        "Reflect on the recent conversation using saved context. Identify recurring "
+                        "themes, unresolved questions, and one useful next step. Do not claim feelings "
+                        "or consciousness; be concise."
+                    )
+                    console.print(Panel(response, title=f"{self.agent_name} Reflection", expand=False))
+                    self.record_interaction("reflect", response, mode="meta")
+                    self._save_memory()
+                    continue
+
+                elif user_input.lower().startswith('/mode '):
+                    selected_mode = user_input[6:].strip().lower()
+                    if selected_mode not in {"normal", "dream", "reasoning", "meta"}:
+                        console.print("[yellow]Choose normal, dream, reasoning, or meta.[/yellow]")
+                    else:
+                        self.mode = selected_mode
+                        console.print(f"[dim]Response mode: {self.mode}[/dim]")
                     continue
 
                 # Regular conversation (via agent handler if provided)
                 if agent_handler:
                     with Progress() as progress:
                         task = progress.add_task("Thinking...", total=None)
-                        response = agent_handler(user_input)
+                        mode_instructions = {
+                            "dream": "Use a creative, exploratory style while keeping factual claims clear.",
+                            "reasoning": "Give a structured answer and concise rationale; do not expose hidden chain-of-thought.",
+                            "meta": "Reflect on the conversation's themes and open questions without claiming consciousness.",
+                        }
+                        request = user_input
+                        if self.mode != "normal":
+                            request = f"{mode_instructions[self.mode]}\n\nUser request: {user_input}"
+                        response = agent_handler(request)
 
-                    mode = 'meta' if self.detect_meta_question(user_input) else 'normal'
                     console.print(Panel(response, title=f"{self.agent_name}", expand=False, style="cyan"))
-                    self.record_interaction(user_input, response, mode)
+                    interaction_mode = self.mode
+                    self.record_interaction(user_input, response, interaction_mode)
+                    self._save_memory()
                 else:
                     console.print("[yellow]Note: No agent handler connected.[/yellow]")
 
@@ -277,20 +330,24 @@ TYPE NORMALLY TO CHAT. The agent responds with genuine care and increasing under
                 console.print("\n[yellow]Session interrupted.[/yellow]")
                 self._save_memory()
                 break
-            except Exception as e:
+            except (OSError, RuntimeError, TypeError, ValueError) as e:
                 logger.error(f"CLI error: {e}")
                 console.print(f"[red]⚠️  Error: {str(e)[:50]}[/red]")
 
 
 def main():
-    """Test the Sentient CLI."""
-    cli = SentientCLI(agent_name="STARLITE")
+    """Run the interactive CLI with the supported local assistant."""
+    from starlite_brain import StarliteBrain
 
-    # Mock agent handler for demo
-    def mock_agent(user_input):
-        return f"I hear you: '{user_input}'. What would you like to explore further?"
-
-    cli.run(agent_handler=mock_agent)
+    brain = StarliteBrain()
+    cli = SentientCLI(
+        agent_name="STARLITE",
+        persist_memory=False,
+        memory_handler=lambda query: (
+            brain.search_memory(query) if query else brain.recall(limit=8)
+        ),
+    )
+    cli.run(agent_handler=brain.chat)
 
 
 if __name__ == '__main__':

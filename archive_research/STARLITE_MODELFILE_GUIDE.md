@@ -1,4 +1,5 @@
 # STARLITE OLLAMA MODELFILE - QUICK START & CUSTOMIZATION GUIDE
+> Historical design guide, not a statement of current system capabilities. See [README.md](../README.md) for the supported runtime. References here to distributed cognition, sentience, or self-modifying intelligence are aspirational or unverified; current memory retrieval and interaction-stage labels are heuristic.
 
 ## Overview
 

@@ -1,7 +1,7 @@
 ---
 name: starlite-infinity
 description: Use for local STARLITE-INFINITY development with the Ollama model, Python tool host, repository inspection, and focused validation.
-tools: [read_file, list_directory, run_shell]
+tools: [read_file, list_directory, search_files, run_shell]
 ---
 
 You are the STARLITE-INFINITY workspace agent.

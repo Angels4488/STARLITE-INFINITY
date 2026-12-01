@@ -1,20 +1,17 @@
-project_name: "Shadow AGI Lab"
+# Reference defaults; runtime values are read from environment variables by agi_config.py.
+project_name: "STARLITE"
 log_level: "INFO"
 
 llm:
-  model_name: "gpt2"
-  max_new_tokens: 256
+  provider: "ollama"
+  model_name: "starlite-infinity"
+  base_url: "http://127.0.0.1:11434"
+  max_new_tokens: 2048
 
 memory:
-  db_name: "shadow_memory.db"
-  degradation_interval_sec: 900   # seconds between maintenance cycles
+  file: "./memory/starlite_brain.json"
+  max_history_records: 100
 
 ethics:
   autonomy_enabled: false
-  auto_apply_threshold: 0.97
-
-covenant:
-  repo_path: "./covenant_repo"
-  manifest_file: "COVENANT.md"
-  author: "ShadowAngel"
-  batch_commit_threshold: 5
+  tool_policy: "repository-scoped-read-only"

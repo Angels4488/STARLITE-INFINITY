@@ -1,4 +1,6 @@
 # STARLITE Enhancement Complete: Four Hearts Integration
+> Historical summary, not a current capability guarantee. See [README.md](../README.md) for the supported runtime. References below to FAISS semantic retrieval, distributed cognition, consciousness, or self-improvement are aspirational or unverified.
+
 ## Final Summary Report
 
 **Date**: January 29, 2026  

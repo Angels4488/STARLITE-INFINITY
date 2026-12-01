@@ -1,4 +1,6 @@
 # STARLITE-INFINITY: Integration Complete
+> Historical report; its completion claims are not a current capability guarantee. See [README.md](../README.md) for the supported runtime. The current assistant uses lexical memory retrieval and heuristic interaction labels; this does not demonstrate subjective consciousness, general intelligence, distributed cognition, or model self-improvement.
+
 ## Phase 3 Completion Report
 
 **Completed**: January 29, 2026  

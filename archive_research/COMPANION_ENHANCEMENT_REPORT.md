@@ -1,4 +1,6 @@
 # STARLITE Enhancement Summary
+> Historical report, not a current capability specification. See [README.md](../README.md) for supported features. References below to FAISS-based memory, consciousness, or distributed cognition are aspirational or unverified; current interaction labels are heuristic.
+
 ## Advanced Systems Integration Complete
 
 **Date**: January 29, 2026  
